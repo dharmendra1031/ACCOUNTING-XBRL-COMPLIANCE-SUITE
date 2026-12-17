@@ -35,6 +35,7 @@ if (enabled)
         await new SqlCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Directory.sql")), connection).ExecuteNonQueryAsync();
         await new SqlCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fiscal.sql")), connection).ExecuteNonQueryAsync();
         await new SqlCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Accounts.sql")), connection).ExecuteNonQueryAsync();
+        await new SqlCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Journals.sql")), connection).ExecuteNonQueryAsync();
         return;
     }
     app.UseAuthentication();
@@ -44,6 +45,7 @@ if (enabled)
             .RequireAssertion(ctx => long.TryParse(ctx.User.FindFirst("tenant_id")?.Value, out var tenant) && tenant > 0));
     FiscalApi.Map(group, db!);
     AccountApi.Map(group, db!);
+    JournalApi.Map(group, db!);
     foreach (var prefix in new[] { "", "/{companyId:long:min(1)}/branches" })
     {
         group.MapGet(prefix, (HttpContext ctx, string? q) => DirectoryApi.Run(db!, ctx, q, null));

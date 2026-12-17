@@ -162,6 +162,60 @@ try:
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(move_race,[(left,right),(right,left)]))==[200,409]
     print("PASS account hierarchy, scope, concurrent duplicates and cycles, inactivation and audit")
+    import uuid
+    journal="/"+c["id"]+"/journals"
+    dr_account=call(coa,account("1120",parentId=root["id"],postable=True,nameEn="Draft debit"))
+    cr_account=call(coa,account("4000",accountType="Revenue",normalSide="Credit",postable=True,nameEn="Draft credit"))
+    def jline(a,dr="0",cr="0"):
+        return dict(accountId=a["id"],debit=dr,credit=cr,memo="")
+    def voucher(**kw):
+        return dict(dict(periodId=withdrawn["id"],branchId=branch["id"],postingDate="2027-01-15",voucherType="Journal",
+            memo="Exact fils",requestId=str(uuid.uuid4()),lines=[jline(dr_account,"0.1"),jline(dr_account,"0.2"),jline(cr_account,cr="0.3")]),**kw)
+    call(journal,tenant=2,status=404)
+    call(journal,role="reader",status=403)
+    call(journal,voucher(),actor=None,status=403)
+    call(journal,voucher(requestId=None),status=400)
+    call(journal,voucher(voucherType="Closing"),status=400)
+    call(journal,voucher(postingDate="2027-02-01"),status=400)
+    call(journal,voucher(branchId=other["id"]),status=400)
+    foreign_period=call("/"+other["id"]+"/fiscal-periods",fiscal("Jan","2027-01-01","2027-01-31",fiscalYearId=other_year["id"]))
+    call(journal,voucher(periodId=foreign_period["id"]),status=400)
+    call(journal,voucher(lines=[jline(dr_account,"1.0001"),jline(cr_account,cr="1")]),status=400)
+    call(journal,voucher(lines=[jline(dr_account,"1"),jline(cr_account,cr="1.001")]),status=400)
+    call(journal,voucher(lines=[jline(dr_account,"1","1"),jline(cr_account)]),status=400)
+    call(journal,voucher(lines=[jline(root,"1"),jline(cr_account,cr="1")]),status=400)
+    call(journal,voucher(lines=[jline(inactive,"1"),jline(cr_account,cr="1")]),status=400)
+    foreign_ledger=call("/"+other["id"]+"/accounts",account("2000",postable=True))
+    call(journal,voucher(lines=[jline(foreign_ledger,"1"),jline(cr_account,cr="1")]),status=400)
+    assert call(journal)==[]
+    payload=voucher()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first,replay=list(pool.map(lambda _:call(journal,payload),[1,2]))
+    assert first==replay and first["header"]["total"]=="0.300" and first["header"]["status"]=="Draft"
+    assert first["header"]["journalNumber"] is None and len(call(journal))==1
+    jid=first["header"]["id"]
+    detail_path=journal+"/"+jid
+    call(journal,dict(payload,memo="Different"),status=409)
+    assert call(detail_path)==first
+    call(detail_path,tenant=2,status=404)
+    call(detail_path,dict(payload,version=first["header"]["version"],lines=[jline(dr_account,"1"),jline(cr_account,cr="2")]),method="PUT",status=400)
+    assert call(detail_path)==first
+    revised=call(detail_path,dict(payload,version=first["header"]["version"],memo="Revised",lines=[jline(dr_account,"100.001"),jline(cr_account,cr="100.001")]),method="PUT")
+    assert revised["header"]["total"]=="100.001" and len(revised["lines"])==2
+    call(detail_path,dict(payload,version=first["header"]["version"]),method="PUT",status=409)
+    assert call(journal,payload)==revised
+    history=call(detail_path+"/audit")
+    assert len(history)==2 and history[0]["after"]==first and history[1]["before"]==first and history[1]["after"]==revised
+    call(detail_path+"/audit",tenant=2,status=404)
+    call(detail_path,method="DELETE",status=405)
+    call(detail_path+"/post",{},method="POST",status=404)
+    call(detail_path+"/submit",{},method="POST",status=404)
+    huge="9999999999999999.999"
+    big=voucher(lines=[jline(dr_account,huge)]*250+[jline(cr_account,cr=huge)]*250)
+    stress=call(journal,big)
+    assert stress["header"]["total"]=="2499999999999999999.750" and len(stress["lines"])==500
+    call(journal,voucher(lines=big["lines"]+[jline(dr_account,"1")]),status=400)
+    print("PASS exact double-entry draft, 500-line precision, scope, atomic rejection, replay, version and audit")
     from playwright.sync_api import sync_playwright, expect
     web = subprocess.Popen(["node", "node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", "4179", "--strictPort"], cwd="src/Keifac.Web")
     try:
@@ -261,6 +315,53 @@ try:
             page.get_by_role("button",name="Save account").click()
             expect(page.locator(".coa-tree button").filter(has_text="1100")).to_contain_text("Inactive")
             print("PASS account group and ledger browser workflow")
+            page.goto("http://127.0.0.1:4179/accounts")
+            page.fill("#coa-token",call(method="TOKEN"))
+            page.get_by_role("button",name="Connect",exact=True).click()
+            page.select_option("#coa-company",cid)
+            expect(page.locator("#coa-code")).to_be_enabled()
+            page.fill("#coa-code","1200")
+            page.fill("#coa-en","Cash ledger")
+            page.select_option("#coa-kind","ledger")
+            page.select_option("#coa-side","Debit")
+            page.get_by_role("button",name="Save account").click()
+            expect(page.locator(".coa-message")).to_have_text("Account saved on SQL Server.")
+            ui_debit=page.input_value("#coa-id")
+            page.get_by_role("button",name="New account").click()
+            page.fill("#coa-code","4000")
+            page.fill("#coa-en","Revenue ledger")
+            page.select_option("#coa-kind","ledger")
+            page.select_option("#coa-type","Revenue")
+            page.select_option("#coa-side","Credit")
+            page.get_by_role("button",name="Save account").click()
+            expect(page.locator(".coa-message")).to_have_text("Account saved on SQL Server.")
+            ui_credit=page.input_value("#coa-id")
+            page.goto("http://127.0.0.1:4179/journals")
+            page.fill("#journal-token",call(method="TOKEN"))
+            page.get_by_role("button",name="Connect",exact=True).click()
+            page.select_option("#journal-company",cid)
+            page.select_option("#journal-period",period_id)
+            page.fill("#journal-date","2027-01-15")
+            page.get_by_label("Account 1",exact=True).select_option(ui_debit)
+            page.get_by_label("Account 2",exact=True).select_option(ui_credit)
+            page.get_by_label("Debit 1",exact=True).fill("12.345")
+            page.get_by_label("Credit 2",exact=True).fill("12.344")
+            expect(page.locator("#total-difference")).to_have_text("0.001")
+            expect(page.get_by_role("button",name="Save draft")).to_be_disabled()
+            page.get_by_label("Credit 2",exact=True).fill("12.345")
+            expect(page.locator("#total-difference")).to_have_text("0.000")
+            page.get_by_role("button",name="Save draft").click()
+            expect(page.locator(".journal-message")).to_have_text("Balanced journal draft saved on SQL Server.")
+            ui_id=page.input_value("#journal-id")
+            page.get_by_role("button",name="Refresh",exact=True).click()
+            page.select_option("#journal-select",ui_id)
+            expect(page.get_by_label("Debit 1",exact=True)).to_have_value("12.345")
+            expect(page.locator("#total-credit")).to_have_text("12.345")
+            page.fill("#journal-memo","Reopened draft")
+            page.get_by_role("button",name="Save draft").click()
+            expect(page.locator(".journal-message")).to_have_text("Balanced journal draft saved on SQL Server.")
+            assert page.input_value("#journal-id")==ui_id
+            print("PASS balanced journal browser draft create, reload and edit")
             browser.close()
     finally:
         web.terminate()
