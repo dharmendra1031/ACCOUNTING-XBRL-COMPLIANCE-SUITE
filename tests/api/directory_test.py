@@ -4,7 +4,8 @@ from urllib.error import HTTPError
 
 key = secrets.token_hex(32)
 url = "http://127.0.0.1:5099"
-os.environ.update(Auth__Issuer="test", Auth__SigningKey=key, ASPNETCORE_URLS=url)
+os.environ.update(Auth__Issuer="test", Auth__SigningKey=key, ASPNETCORE_URLS=url,
+                  ASPNETCORE_ENVIRONMENT="Testing", Accounting__EnableJournalExercise="true")
 cmd = ["dotnet", "src/Keifac.Api/bin/Release/net10.0/Keifac.Api.dll"]
 for i in range(20):
     if subprocess.run(cmd + ["--init-directory"], capture_output=i < 19).returncode == 0:
@@ -16,10 +17,12 @@ else:
 def enc(b):
     return base64.urlsafe_b64encode(b).rstrip(b"=")
 
-def call(path="", data=None, tenant=1, status=200, role="tenant_admin", method=None, actor="qa-admin"):
+def call(path="", data=None, tenant=1, status=200, role="tenant_admin", method=None, actor="qa-admin", grants=(), grant_company=None, limit="9999999999999999.999"):
     claims = dict(iss="test", aud="keifac-directory", exp=int(time.time())+180, tenant_id=str(tenant), role=role)
     if actor is not None:
         claims["sub"] = actor
+    if grants:
+        claims.update(journal_action=list(grants),journal_company=str(grant_company),journal_limit=limit)
     msg = enc(b'{"alg":"HS256","typ":"JWT"}') + b"." + enc(json.dumps(claims).encode())
     token = msg + b"." + enc(hmac.digest(key.encode(), msg, hashlib.sha256))
     if method == "TOKEN":
@@ -208,14 +211,67 @@ try:
     assert len(history)==2 and history[0]["after"]==first and history[1]["before"]==first and history[1]["after"]==revised
     call(detail_path+"/audit",tenant=2,status=404)
     call(detail_path,method="DELETE",status=405)
-    call(detail_path+"/post",{},method="POST",status=404)
-    call(detail_path+"/submit",{},method="POST",status=404)
+    call(detail_path+"/post",dict(version=revised["header"]["version"],reason="test"),status=403)
+    call(detail_path+"/submit",dict(version=revised["header"]["version"],reason="test"),status=403)
     huge="9999999999999999.999"
     big=voucher(lines=[jline(dr_account,huge)]*250+[jline(cr_account,cr=huge)]*250)
     stress=call(journal,big)
     assert stress["header"]["total"]=="2499999999999999999.750" and len(stress["lines"])==500
     call(journal,voucher(lines=big["lines"]+[jline(dr_account,"1")]),status=400)
     print("PASS exact double-entry draft, 500-line precision, scope, atomic rejection, replay, version and audit")
+    def exercise_draft():
+        return call(journal,voucher(branchId=None),actor="maker")
+    def action(d,act,actor,granted=None,status=200,company_id=None,limit="9999999999999999.999",version=None):
+        return call(journal+"/"+d["header"]["id"]+"/"+act,
+                    dict(version=version or d["header"]["version"],reason="Exercise "+act),
+                    actor=actor,grants=granted if granted is not None else [act],
+                    grant_company=company_id or c["id"],limit=limit,status=status)
+    draft=exercise_draft()
+    wpath=journal+"/"+draft["header"]["id"]
+    action(draft,"post","poster",status=409)
+    action(draft,"submit","maker",granted=[],status=403)
+    action(draft,"submit","maker",company_id=other["id"],status=403)
+    action(draft,"submit","maker",limit="0.299",status=403)
+    submitted=action(draft,"submit","maker")
+    assert submitted["header"]["status"]=="PendingApproval"
+    call(wpath,dict(payload,branchId=None,version=submitted["header"]["version"]),method="PUT",status=409)
+    action(submitted,"approve","maker",status=403)
+    action(submitted,"approve","checker",version=draft["header"]["version"],status=409)
+    approved=action(submitted,"approve","checker")
+    assert approved["header"]["status"]=="Approved"
+    action(approved,"post","checker",status=403)
+    action(approved,"post","maker",status=403)
+    action(approved,"post","poster",granted=[],status=403)
+    # A master revision changes the content binding even when amounts remain balanced.
+    changed=call(coa+"/"+dr_account["id"],dict(dr_account,nameEn="Revised draft debit"),method="PUT")
+    action(approved,"post","poster",status=409)
+    returned=action(approved,"reject","checker")
+    assert returned["header"]["status"]=="ChangesRequested"
+    corrected=call(wpath,dict(voucher(branchId=None),version=returned["header"]["version"]),actor="maker",method="PUT")
+    assert corrected["header"]["status"]=="Draft"
+    submitted=action(corrected,"submit","maker")
+    approved=action(submitted,"approve","checker")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        posted=list(pool.map(lambda _:action(approved,"post","poster"),range(16)))
+    assert all(x==posted[0] for x in posted)
+    result=posted[0]
+    assert result["header"]["status"]=="Posted" and result["header"]["journalNumber"]=="1"
+    proof=call(wpath+"/exercise-posted",actor="poster",grants=["post"],grant_company=c["id"])
+    assert proof["number"]=="1" and proof["lines"]==result["lines"] and proof["total"]=="0.300"
+    call(wpath,dict(voucher(branchId=None),version=result["header"]["version"]),method="PUT",status=409)
+    call(wpath+"/exercise-posted",actor="poster",grants=["post"],grant_company=other["id"],status=403)
+    call(wpath+"/exercise-posted",tenant=2,status=404)
+    decisions=call(wpath+"/workflow")["decisions"]
+    assert [d["action"] for d in decisions]==["submit","approve","reject","submit","approve","post"]
+    # Two independent journals use the same series without allocating twice.
+    def ready():
+        d=exercise_draft()
+        return action(action(d,"submit","maker"),"approve","checker")
+    a,b=ready(),ready()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        more=list(pool.map(lambda d:action(d,"post","poster"),[a,b]))
+    assert {d["header"]["journalNumber"] for d in more}=={"2","3"}
+    print("PASS isolated maker-checker, master hash binding, atomic posting, 16 retries and contiguous exercise numbers")
     from playwright.sync_api import sync_playwright, expect
     web = subprocess.Popen(["node", "node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", "4179", "--strictPort"], cwd="src/Keifac.Web")
     try:
@@ -362,10 +418,55 @@ try:
             expect(page.locator(".journal-message")).to_have_text("Balanced journal draft saved on SQL Server.")
             assert page.input_value("#journal-id")==ui_id
             print("PASS balanced journal browser draft create, reload and edit")
+            def reopen_workflow(actor,grants):
+                page.goto("http://127.0.0.1:4179/journals")
+                page.fill("#journal-token",call(method="TOKEN",actor=actor,grants=grants,grant_company=cid))
+                page.get_by_role("button",name="Connect",exact=True).click()
+                page.select_option("#journal-company",cid)
+                page.select_option("#journal-select",ui_id)
+            reopen_workflow("browser-maker",["submit"])
+            page.fill("#journal-decision-reason","Review the journal")
+            page.get_by_role("button",name="Submit for test approval").click()
+            expect(page.locator(".journal-message")).to_have_text("Exercise decision recorded.")
+            expect(page.get_by_role("button",name="Save draft")).to_be_disabled()
+            reopen_workflow("browser-checker",["approve"])
+            page.fill("#journal-decision-reason","Independent approval")
+            page.get_by_role("button",name="Approve test journal").click()
+            expect(page.locator(".journal-message")).to_have_text("Exercise decision recorded.")
+            reopen_workflow("browser-poster",["post"])
+            page.fill("#journal-decision-reason","Test post")
+            page.get_by_role("button",name="Post to test ledger").click()
+            expect(page.get_by_text("Status · Posted in exercise")).to_be_visible()
+            expect(page.locator("#journal-number")).to_have_value("1")
+            expect(page.get_by_role("button",name="Save draft")).to_be_disabled()
+            print("PASS approval and exercise posting through browser with distinct actors")
             browser.close()
     finally:
         web.terminate()
         web.wait(timeout=10)
+    # Even with the enable flag set and tempdb configured, Production exposes no exercise routes.
+    prod_url="http://127.0.0.1:5100"
+    prod=subprocess.Popen(cmd,env=dict(os.environ,ASPNETCORE_ENVIRONMENT="Production",ASPNETCORE_URLS=prod_url))
+    try:
+        for _ in range(60):
+            try:
+                urlopen(prod_url+"/health").close()
+                break
+            except OSError:
+                time.sleep(.25)
+        token=call(method="TOKEN",actor="poster",grants=["post"],grant_company=c["id"])
+        req=Request(prod_url+"/api/v1/companies"+wpath+"/post",
+                    json.dumps(dict(version=result["header"]["version"],reason="Production probe")).encode(),
+                    {"Authorization":"Bearer "+token,"Content-Type":"application/json"},method="POST")
+        try:
+            urlopen(req,timeout=10).close()
+            raise AssertionError("Production posting route must not exist")
+        except HTTPError as err:
+            assert err.code==404,err.code
+        print("PASS production posting route disabled even with enable flag")
+    finally:
+        prod.terminate()
+        prod.wait(timeout=10)
 finally:
     server.terminate()
     server.wait(timeout=10)

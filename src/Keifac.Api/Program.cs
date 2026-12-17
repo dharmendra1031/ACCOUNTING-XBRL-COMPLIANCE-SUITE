@@ -36,6 +36,7 @@ if (enabled)
         await new SqlCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fiscal.sql")), connection).ExecuteNonQueryAsync();
         await new SqlCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Accounts.sql")), connection).ExecuteNonQueryAsync();
         await new SqlCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Journals.sql")), connection).ExecuteNonQueryAsync();
+        await new SqlCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "JournalWorkflow.sql")), connection).ExecuteNonQueryAsync();
         return;
     }
     app.UseAuthentication();
@@ -45,7 +46,11 @@ if (enabled)
             .RequireAssertion(ctx => long.TryParse(ctx.User.FindFirst("tenant_id")?.Value, out var tenant) && tenant > 0));
     FiscalApi.Map(group, db!);
     AccountApi.Map(group, db!);
-    JournalApi.Map(group, db!);
+    // Unapproved posting policy: only an explicitly enabled Testing process on disposable tempdb.
+    var exercise = app.Environment.IsEnvironment("Testing")
+        && builder.Configuration.GetValue<bool>("Accounting:EnableJournalExercise")
+        && new SqlConnectionStringBuilder(db!).InitialCatalog.Equals("tempdb",StringComparison.OrdinalIgnoreCase);
+    JournalApi.Map(group, db!, exercise);
     foreach (var prefix in new[] { "", "/{companyId:long:min(1)}/branches" })
     {
         group.MapGet(prefix, (HttpContext ctx, string? q) => DirectoryApi.Run(db!, ctx, q, null));

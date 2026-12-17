@@ -8,9 +8,10 @@ type Named = { id:string;code:string;nameEn:string;nameAr:string };
 type Account=Named & {postable:boolean;active:boolean;controlAccount:boolean};
 type Period={id:string;code:string;startDate:string;endDate:string;state:string};
 type Summary={id:string;periodId:string;branchId:string|null;postingDate:string;voucherType:string;memo:string;
-  total:string;version:string;status:string;journalNumber:null};
+  total:string;version:string;status:string;journalNumber:string|null};
 type Line={accountId:string;debit:string;credit:string;memo:string};
 type Detail={header:Summary;lines:Line[]};
+type Workflow={allowedActions:string[];decisions:{action:string;actor:string;reason:string;changedAt:string;toVersion:string}[];policy:string};
 type Masters={branches:Named[];accounts:Account[];periods:Period[];drafts:Summary[]};
 type Props={t:Labels;language:Language};
 type Translate=(en:string,ar:string)=>string;
@@ -34,6 +35,7 @@ export function JournalsPage({t,language}:Props) {
   const [company,setCompany]=useState("");
   const [masters,setMasters]=useState<Masters>();
   const [detail,setDetail]=useState<Detail>();
+  const [workflow,setWorkflow]=useState<Workflow>();
   const [busy,setBusy]=useState(false);
   const [dirty,setDirty]=useState(false);
   const [message,setMessage]=useState("");
@@ -60,9 +62,14 @@ export function JournalsPage({t,language}:Props) {
     event.currentTarget.reset();setBusy(true);setMessage("");
     try{setSession({token,companies:await api<Named[]>(token,"")});}catch(error){report(error);}finally{setBusy(false);}
   }
+  async function loadWorkflow(token:string,id:string,journalId:string) {
+    setWorkflow(undefined);
+    try {setWorkflow(await api<Workflow>(token,"/"+id+"/journals/"+journalId+"/workflow"));}
+    catch(error){if(!(error instanceof Error)||error.message!=="404") report(error);}
+  }
   async function openCompany(id:string) {
     if(!session||!discard())return;
-    setBusy(true);setCompany("");setMasters(undefined);setDetail(undefined);setDirty(false);setMessage("");
+    setBusy(true);setCompany("");setMasters(undefined);setDetail(undefined);setWorkflow(undefined);setDirty(false);setMessage("");
     try{if(id){
       const root="/"+id;
       const [branches,accounts,periods,drafts]=await Promise.all([
@@ -75,6 +82,7 @@ export function JournalsPage({t,language}:Props) {
     if(!session||!company||!discard())return;
     setBusy(true);setMessage("");
     try{setDetail(id?await api<Detail>(session.token,"/"+company+"/journals/"+id):undefined);
+      setWorkflow(undefined);if(id)await loadWorkflow(session.token,company,id);
       setDirty(false);setEditorKey(key=>key+1);}catch(error){report(error);}finally{setBusy(false);}
   }
   async function save(payload:object) {
@@ -85,8 +93,25 @@ export function JournalsPage({t,language}:Props) {
       const saved=await api<Detail>(session.token,path,detail?"PUT":"POST",{...payload,version:detail?.header.version});
       setDetail(saved);setMasters({...masters,drafts:[saved.header,...masters.drafts.filter(d=>d.id!==saved.header.id)]});
       setDirty(false);setEditorKey(key=>key+1);setMessage(l("Balanced journal draft saved on SQL Server.","تم حفظ مسودة القيد المتوازن على الخادم."));
+      await loadWorkflow(session.token,company,saved.header.id);
     }catch(error){report(error);}finally{setBusy(false);}
   }
+  async function decide(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if(!session||!company||!masters||!detail||busy||dirty)return;
+    const action=((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value;
+    if(!action||!workflow?.allowedActions.includes(action))return;
+    const reason=String(new FormData(event.currentTarget).get("reason")??"");
+    setBusy(true);setMessage("");
+    try{
+      const saved=await api<Detail>(session.token,"/"+company+"/journals/"+detail.header.id+"/"+action,"POST",{version:detail.header.version,reason});
+      setDetail(saved);setMasters({...masters,drafts:[saved.header,...masters.drafts.filter(d=>d.id!==saved.header.id)]});
+      setEditorKey(key=>key+1);setMessage(l("Exercise decision recorded.","تم تسجيل قرار الاختبار."));
+      await loadWorkflow(session.token,company,saved.header.id);
+    }catch(error){report(error);}finally{setBusy(false);}
+  }
+  const actionLabel=(value:string)=>({submit:l("Submit for test approval","إرسال لاعتماد الاختبار"),approve:l("Approve test journal","اعتماد قيد الاختبار"),reject:l("Request changes","طلب تعديلات"),post:l("Post to test ledger","ترحيل إلى دفتر الاختبار")} as Record<string,string>)[value]??value;
+  const stateLabel=(value:string)=>({Draft:l("Draft","مسودة"),PendingApproval:l("Pending approval","بانتظار الاعتماد"),ChangesRequested:l("Changes requested","تعديلات مطلوبة"),Approved:l("Approved","معتمد"),Posted:l("Posted in exercise","مرحل للاختبار")} as Record<string,string>)[value]??value;
   return <div className="journal-workspace">
     <PageHeading title={t.journals} subtitle={l("Balanced KWD voucher drafts · three decimal places","مسودات قيود متوازنة بالدينار الكويتي · ثلاث منازل عشرية")}
       preview={session?l("Development workspace","مساحة التطوير"):t.preview}/>
@@ -106,7 +131,7 @@ export function JournalsPage({t,language}:Props) {
         <div className="form-field"><label htmlFor="journal-select">{l("Saved drafts","المسودات المحفوظة")}</label>
           <select id="journal-select" disabled={!company||busy} value={detail?.header.id??""} onChange={e=>selectDraft(e.target.value)}>
             <option value="">{l("New voucher draft","مسودة قيد جديدة")}</option>
-            {masters?.drafts.map(d=><option key={d.id} value={d.id}>#{d.id} · {d.postingDate} · {d.total} KWD</option>)}
+            {masters?.drafts.map(d=><option key={d.id} value={d.id}>#{d.id} · {d.postingDate} · {d.total} KWD · {stateLabel(d.status)}</option>)}
           </select></div>
       </div>
       <div className="form-footer">
@@ -118,7 +143,7 @@ export function JournalsPage({t,language}:Props) {
       </div>
     </Surface>}
     {message&&<p role="status" className="journal-message">{message}</p>}
-    {session&&masters&&company?<Editor key={company+":"+editorKey} t={t} l={l} masters={masters} detail={detail} busy={busy} onDirty={()=>setDirty(true)} onSave={save}/>:<>
+    {session&&masters&&company?<Editor key={company+":"+editorKey} t={t} l={l} masters={masters} detail={detail} busy={busy || !!detail && !["Draft","ChangesRequested"].includes(detail.header.status)} onDirty={()=>setDirty(true)} onSave={save}/>:<>
       <Surface title={t.journalHeader}><div className="detail-grid"><RecordIdField t={t}/><div className="readonly-field">
         <span className="field-label">{t.voucherNo}</span><span className="readonly-value">{t.assignedOnIssue}</span></div></div></Surface>
       <Surface title={t.journalLines}><div className="table-scroll" role="region" aria-label={t.journalLines} tabIndex={0}>
@@ -126,6 +151,17 @@ export function JournalsPage({t,language}:Props) {
         <EmptyState title={t.empty} description={t.journalEmpty}/><div className="ledger-footer"><span>{t.difference}</span><strong>{t.noAmount}</strong></div>
       </Surface>
     </>}
+    {detail&&workflow&&<Surface title={l("Isolated approval and posting exercise","اختبار الاعتماد والترحيل المعزول")}>
+      <p className="preview-note">{l("Test database only. No production posting.","قاعدة اختبار فقط. لا ترحيل إنتاجي.")}</p>
+      <p>{l("Status","الحالة")} · {stateLabel(detail.header.status)}</p>
+      {detail.header.journalNumber&&<p>{l("Test voucher number","رقم قيد الاختبار")} · {detail.header.journalNumber}</p>}
+      {!!workflow.allowedActions.length&&<form key={detail.header.id+":"+detail.header.version} className="form-field" onSubmit={decide}>
+        <label htmlFor="journal-decision-reason">{l("Decision reason","سبب القرار")}</label>
+        <textarea id="journal-decision-reason" name="reason" required maxLength={500} rows={2}/>
+        <div className="form-footer">{workflow.allowedActions.map(action=><button key={action} type="submit" value={action} className="local-save" disabled={busy||dirty}>{actionLabel(action)}</button>)}</div>
+      </form>}
+      {workflow.decisions.map(d=><p key={d.toVersion} className="preview-note">{actionLabel(d.action)} · {d.actor} · {d.reason} · {d.changedAt}</p>)}
+    </Surface>}
   </div>;
 }
 type EditLine=Line&{key:string};
@@ -150,7 +186,7 @@ function Editor({t,l,masters,detail,busy,onDirty,onSave}:{t:Labels;l:Translate;m
     <Surface title={t.journalHeader}>
       <fieldset className="form-grid" disabled={busy}>
         <div className="form-field"><label htmlFor="journal-id">{t.recordId}</label><input id="journal-id" readOnly value={detail?.header.id??t.recordIdHint}/></div>
-        <div className="form-field"><label htmlFor="journal-number">{t.voucherNo}</label><input id="journal-number" readOnly value={t.assignedOnIssue}/></div>
+        <div className="form-field"><label htmlFor="journal-number">{t.voucherNo}</label><input id="journal-number" readOnly value={detail?.header.journalNumber??t.assignedOnIssue}/></div>
         <div className="form-field"><label htmlFor="journal-type">{l("Voucher type","نوع القيد")}</label>
           <select id="journal-type" name="type" defaultValue={detail?.header.voucherType??"Journal"}>{types.map((type,i)=><option key={type} value={type}>{l(type,arabicTypes[i])}</option>)}</select></div>
         <div className="form-field"><label htmlFor="journal-branch">{l("Branch (optional)","الفرع (اختياري)")}</label>
