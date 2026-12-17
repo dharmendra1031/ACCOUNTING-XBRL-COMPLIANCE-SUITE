@@ -112,6 +112,35 @@ def verify_interactions(browser) -> None:
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
 
+    page.goto(URL + "/organization", wait_until="networkidle")
+    assert page.locator("#branch-code").is_disabled()
+    page.fill("#company-name-en", "Test Trading")
+    page.fill("#registration-number", "QA-1")
+    page.select_option("#jurisdiction", "KW")
+    page.locator(".local-save").first.click()
+    company = page.input_value("#company-picker")
+    assert company
+    page.fill("#branch-code", "HQ")
+    page.fill("#branch-name-ar", "المركز")
+    page.locator(".local-save").last.click()
+    branch = page.input_value("#branch-picker")
+    assert branch
+    page.reload(wait_until="networkidle")
+    page.select_option("#company-picker", company)
+    page.select_option("#branch-picker", branch)
+    assert page.input_value("#branch-name-ar") == "المركز"
+    page.fill("#company-name-en", "Updated Trading")
+    page.locator(".local-save").first.click()
+    page.select_option("#company-picker", "")
+    assert page.locator("#branch-picker option").count() == 1
+    page.fill("#company-name-en", "Duplicate")
+    page.fill("#registration-number", "qa-1")
+    page.select_option("#jurisdiction", "KW")
+    page.locator(".local-save").first.click()
+    assert "already in use" in page.locator(".local-directory [role=status]").inner_text()
+    page.select_option("#company-picker", company)
+    assert page.input_value("#company-name-en") == "Updated Trading"
+
     page.goto(URL + "/sign-in", wait_until="networkidle")
     page.get_by_role("button", name="Verify MFA").click()
     assert page.locator("#auth-code").is_disabled()

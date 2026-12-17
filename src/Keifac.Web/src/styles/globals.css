@@ -378,3 +378,11 @@ td { padding: 0; border-bottom: 1px solid #e9edf2; }
 @media (min-width: 1200px) {
   .quick-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+.local-directory fieldset { min-inline-size: 0; border: 0; padding: 0; margin: 14px 0; }
+.local-directory .form-field select { width: 100%; min-width: 0; }
+.local-directory [role=status], .local-directory .section-note { overflow-wrap: anywhere; }
+.local-directory [role=status]:not(:empty) { padding: 12px; background: var(--mint); color: #104c43; margin-bottom: 14px; border-radius: 8px; }
+.local-directory .form-footer { flex-wrap: wrap; gap: 8px; }
+.local-save { background: var(--accent); color: white; padding: 9px 17px; border-radius: 8px; font-weight: 650; cursor: pointer; }
+.local-save:disabled { opacity: .55; cursor: not-allowed; }
