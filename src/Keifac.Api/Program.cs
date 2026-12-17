@@ -33,6 +33,7 @@ if (enabled)
         await using var connection = new SqlConnection(db);
         await connection.OpenAsync();
         await new SqlCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Directory.sql")), connection).ExecuteNonQueryAsync();
+        await new SqlCommand(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fiscal.sql")), connection).ExecuteNonQueryAsync();
         return;
     }
     app.UseAuthentication();
@@ -40,6 +41,7 @@ if (enabled)
     var group = app.MapGroup("/api/v1/companies").RequireAuthorization(policy =>
         policy.RequireAuthenticatedUser().RequireClaim("role", "tenant_admin")
             .RequireAssertion(ctx => long.TryParse(ctx.User.FindFirst("tenant_id")?.Value, out var tenant) && tenant > 0));
+    FiscalApi.Map(group, db!);
     foreach (var prefix in new[] { "", "/{companyId:long:min(1)}/branches" })
     {
         group.MapGet(prefix, (HttpContext ctx, string? q) => DirectoryApi.Run(db!, ctx, q, null));
