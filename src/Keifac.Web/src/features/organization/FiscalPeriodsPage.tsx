@@ -157,7 +157,7 @@ export function FiscalPeriodsPage({ t, language }: Props) {
             <form key={period.id + period.version} className="form-field" onSubmit={submitRequest}>
               <label htmlFor="period-reason">{l("Reason", "السبب")}</label>
               <textarea id="period-reason" name="reason" required maxLength={500} rows={2} />
-              <button className="reset-button" disabled={busy || dirty} type="submit">{period.pendingAction ? l("Withdraw request", "سحب الطلب") :
+              <button className="reset-button" disabled={busy || !!dirty} type="submit">{period.pendingAction ? l("Withdraw request", "سحب الطلب") :
                 period.state === "Closed" ? l("Request reopening", "طلب إعادة فتح") : l("Request lock", "طلب إغلاق")}</button>
               <p className="preview-note">{l("Approval and posting controls are pending. A request does not change financial state.", "الاعتماد وضوابط الترحيل قيد التطوير. الطلب لا يغير الحالة المالية.")}</p>
             </form>
