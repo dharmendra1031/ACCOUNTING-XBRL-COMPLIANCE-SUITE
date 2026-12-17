@@ -136,19 +136,19 @@ static class JournalApi
                 {
                     if(!grant("post"))return Results.Forbid();
                     if(header.Status!="Posted")return Results.NotFound();
-                    string number, total; string yearId;
+                    string postedNumber, total; string yearId;
                     await using(var query=Command($"SELECT VoucherNumber,Total,FiscalYearId FROM dbo.ExercisePostedJournals WHERE {scope} AND JournalId=@id",("@id",SqlDbType.BigInt,id)))
                     await using(var reader=await query.ExecuteReaderAsync(ct))
                     {
                         if(!await reader.ReadAsync(ct))return Results.NotFound();
-                        number=reader.GetInt64(0).ToString();total=Money(reader.GetDecimal(1));yearId=reader.GetInt64(2).ToString();
+                        postedNumber=reader.GetInt64(0).ToString();total=Money(reader.GetDecimal(1));yearId=reader.GetInt64(2).ToString();
                     }
                     var lines=new List<JournalLine>();
                     await using(var query=Command($"SELECT AccountId,Debit,Credit,Memo FROM dbo.ExercisePostedLines WHERE {scope} AND JournalId=@id ORDER BY LineIndex",("@id",SqlDbType.BigInt,id)))
                     await using(var reader=await query.ExecuteReaderAsync(ct))
                         while(await reader.ReadAsync(ct))lines.Add(new(reader.GetInt64(0).ToString(),Money(reader.GetDecimal(1)),Money(reader.GetDecimal(2)),reader.GetString(3)));
                     await tx.CommitAsync(ct);
-                    return Results.Ok(new {journalId=header.Id,number,total,fiscalYearId=yearId,lines,policy});
+                    return Results.Ok(new {journalId=header.Id,number=postedNumber,total,fiscalYearId=yearId,lines,policy});
                 }
                 if(workflow=="inspect")
                 {
@@ -193,13 +193,13 @@ static class JournalApi
                     await using(var reader=await cmd.ExecuteReaderAsync(ct))
                         while(await reader.ReadAsync(ct))accVersions.Add(reader.GetInt64(0).ToString()+":"+reader.GetInt64(1).ToString());
                     if(accVersions.Count!=journal.Lines.Select(x=>x.AccountId).Distinct().Count())return Results.Conflict("LEDGER_POLICY_OR_MASTER_CHANGED");
-                    decimal debit=0,credit=0;
+                    decimal snapshotDebit=0,snapshotCredit=0;
                     foreach(var line in journal.Lines)
                     {
                         if(!Amount(line.Debit,out var dr)||!Amount(line.Credit,out var cr)||!((dr>0&&cr==0)||(cr>0&&dr==0)))return Results.Conflict("INVALID_LINE");
-                        debit+=dr;credit+=cr;
+                        snapshotDebit+=dr;snapshotCredit+=cr;
                     }
-                    if(journal.Lines.Count is <2 or >500||debit<=0||debit!=credit||debit!=decimal.Parse(header.Total,Invariant))return Results.Conflict("UNBALANCED");
+                    if(journal.Lines.Count is <2 or >500||snapshotDebit<=0||snapshotDebit!=snapshotCredit||snapshotDebit!=decimal.Parse(header.Total,Invariant))return Results.Conflict("UNBALANCED");
                     snapshot=SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new {policy,tenant,company,id,header.PeriodId,header.PostingDate,header.VoucherType,header.Memo,header.Total,year,periodRevision,accVersions,journal.Lines}));
                     if(workflow!="submit"&&(previousHash is null||!CryptographicOperations.FixedTimeEquals(previousHash,snapshot)))
                         return Results.Conflict("APPROVED_CONTENT_CHANGED");
