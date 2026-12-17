@@ -87,7 +87,7 @@ static class JournalApi
             {
                 var header=(await Headers(filter)).SingleOrDefault();
                 if(header is null) return null;
-                await using var cmd=Command($"SELECT AccountId,Debit,Credit,Memo FROM dbo.JournalDraftLines WHERE {scope} AND JournalId=@id ORDER BY LineNo",("@id",SqlDbType.BigInt,filter));
+                await using var cmd=Command($"SELECT AccountId,Debit,Credit,Memo FROM dbo.JournalDraftLines WHERE {scope} AND JournalId=@id ORDER BY LineIndex",("@id",SqlDbType.BigInt,filter));
                 await using var reader=await cmd.ExecuteReaderAsync(ct);
                 var lines=new List<JournalLine>();
                 while(await reader.ReadAsync(ct)) lines.Add(new(reader.GetInt64(0).ToString(),Money(reader.GetDecimal(1)),Money(reader.GetDecimal(2)),reader.GetString(3)));
@@ -184,7 +184,7 @@ static class JournalApi
             using(var values=new DataTable())
             {
                 values.Columns.Add("TenantId",typeof(long)); values.Columns.Add("CompanyId",typeof(long));
-                values.Columns.Add("JournalId",typeof(long)); values.Columns.Add("LineNo",typeof(int));
+                values.Columns.Add("JournalId",typeof(long)); values.Columns.Add("LineIndex",typeof(int));
                 values.Columns.Add("AccountId",typeof(long)); values.Columns.Add("Debit",typeof(decimal));
                 values.Columns.Add("Credit",typeof(decimal));values.Columns.Add("Memo",typeof(string));
                 for(int i=0;i<normalized.Count;i++)

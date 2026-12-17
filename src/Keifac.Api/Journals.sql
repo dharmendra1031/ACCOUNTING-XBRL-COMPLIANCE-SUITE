@@ -18,10 +18,10 @@ CREATE TABLE dbo.JournalDrafts (
 IF OBJECT_ID('dbo.JournalDraftLines','U') IS NULL
 CREATE TABLE dbo.JournalDraftLines (
     TenantId bigint NOT NULL, CompanyId bigint NOT NULL, JournalId bigint NOT NULL,
-    LineNo int NOT NULL CHECK(LineNo BETWEEN 1 AND 500),
+    LineIndex int NOT NULL CHECK(LineIndex BETWEEN 1 AND 500),
     AccountId bigint NOT NULL, Debit decimal(19,3) NOT NULL, Credit decimal(19,3) NOT NULL,
     Memo nvarchar(500) NOT NULL,
-    PRIMARY KEY(TenantId,CompanyId,JournalId,LineNo),
+    PRIMARY KEY(TenantId,CompanyId,JournalId,LineIndex),
     FOREIGN KEY(TenantId,CompanyId,JournalId) REFERENCES dbo.JournalDrafts(TenantId,CompanyId,Id),
     FOREIGN KEY(TenantId,CompanyId,AccountId) REFERENCES dbo.ChartAccounts(TenantId,CompanyId,Id),
     CHECK((Debit>0 AND Credit=0) OR (Credit>0 AND Debit=0))
