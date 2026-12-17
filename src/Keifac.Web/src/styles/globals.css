@@ -354,3 +354,27 @@ td { padding: 0; border-bottom: 1px solid #e9edf2; }
 .nav-section-links .nav-number { flex-basis: 28px; }
 .catalog-page .empty-state { min-height: 126px; padding-block: 19px; }
 .catalog-page .empty-symbol { margin-bottom: 0; }
+
+/* KEIFAC accounting workspace */
+:root { background: #edf3f6; --accent: #00665b; --mint: #def4ea; }
+.sidebar { background: #102338; color: white; border: 0; }
+.brand-mark { background: var(--mint); color: var(--accent); }
+.nav-section { border-color: #294057; }
+.nav-section summary, .nav-item { color: #deebf3; }
+.nav-section summary:hover, .nav-item:hover { background: #213e56; }
+.sidebar-footer, .nav-number, .nav-section-count { color: #adc3d5; }
+.nav-item.active, .nav-item.active .nav-number { background: var(--mint); color: var(--accent); }
+.surface { border-color: #d8e4ea; border-radius: 14px; box-shadow: 0 4px 16px #10233806; }
+.quick-card { border-radius: 12px; background: linear-gradient(115deg,#f4faf9,white); }
+.quick-card:hover, .directory-group[open] { border-color: #69aa9e; }
+.quick-card .quick-number { padding: 4px 10px; background: var(--mint); border-radius: 6px; }
+.quick-number, .quick-card .link-label, .directory-group[open] summary { color: var(--accent); }
+.quick-card .link-label { margin-block-start: auto; }
+.catalog-directory { align-items: start; }
+.directory-group summary { padding-block: 14px; }
+.screen-search { display: flex; align-items: center; gap: 12px; margin-block: 0 14px; font-size: 13px; color: #4d6376; }
+.screen-search input { flex: 1; min-width: 0; padding: 11px; border: 1px solid #bacfd7; border-radius: 9px; color: #172d40; }
+.screen-search input::placeholder { color: #52697b; }
+@media (min-width: 1200px) {
+  .quick-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
