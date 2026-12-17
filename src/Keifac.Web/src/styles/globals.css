@@ -386,3 +386,8 @@ td { padding: 0; border-bottom: 1px solid #e9edf2; }
 .local-directory .form-footer { flex-wrap: wrap; gap: 8px; }
 .local-save { background: var(--accent); color: white; padding: 9px 17px; border-radius: 8px; font-weight: 650; cursor: pointer; }
 .local-save:disabled { opacity: .55; cursor: not-allowed; }
+
+.server-connect { margin-block: 12px; padding: 12px; border-radius: 10px; background: white; }
+.server-connect summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+.server-connect form { max-width: 420px; margin-block-start: 12px; }
+.local-directory input[type=search] { margin-block-end: 8px; }
