@@ -13,7 +13,7 @@ static class FiscalApi
         foreach (var period in new[] { false, true })
         {
             var path = "/{companyId:long:min(1)}/" + (period ? "fiscal-periods" : "fiscal-years");
-            group.MapGet(path, (HttpContext ctx) => Execute(db, ctx, period));
+            group.MapGet(path, (Func<HttpContext, Task<IResult>>)(ctx => Execute(db, ctx, period)));
             group.MapPost(path, (HttpContext ctx, FiscalInput body) => Execute(db, ctx, period, body));
             group.MapPut(path + "/{id:long:min(1)}", (HttpContext ctx, FiscalInput body) => Execute(db, ctx, period, body));
         }
