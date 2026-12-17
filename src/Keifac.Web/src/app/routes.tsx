@@ -27,7 +27,7 @@ export function AppRoutes({ t, language, onLanguageChange }: Props) {
         </AppShell>
       }>
         <Route path="/" element={<OverviewPage t={t} language={language} />} />
-        <Route path="/accounts" element={<AccountsPage t={t} />} />
+        <Route path="/accounts" element={<AccountsPage language={language} t={t} />} />
         <Route path="/journals" element={<JournalsPage t={t} />} />
         <Route path="/organization" element={<CompanyAndBranchPage language={language} t={t} />} />
         <Route path="/periods" element={<FiscalPeriodsPage language={language} t={t} />} />

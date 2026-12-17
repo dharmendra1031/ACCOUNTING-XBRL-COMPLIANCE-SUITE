@@ -111,6 +111,57 @@ try:
     assert withdrawn["state"]=="Open" and withdrawn["pendingAction"] is None
     assert call(fp)[0]==withdrawn
     print("PASS fiscal range, scope, concurrency, stale update and request safeguards")
+    coa="/"+c["id"]+"/accounts"
+    def account(code, **kw):
+        return dict(dict(code=code,nameEn=code,nameAr="حساب",accountType="Asset",normalSide="Debit",
+                         postable=False,active=True,controlAccount=False,cashBank=False), **kw)
+    call(coa,tenant=2,status=404)
+    call(coa,role="reader",status=403)
+    call("/"+branch["id"]+"/accounts",status=404)
+    call(coa,account("NO-ID"),actor=None,status=403)
+    call(coa,account("bad",nameEn=" "),status=400)
+    call(coa,account("bad",accountType="Bogus"),status=400)
+    call(coa,account("bad",cashBank=True),status=400)
+    root=call(coa,account("1000",nameEn="Assets"))
+    group=call(coa,account("1100",parentId=root["id"],nameEn="Current assets"))
+    ledger=call(coa,account("1110",parentId=group["id"],postable=True,cashBank=True,nameEn="Cash"))
+    assert ledger["currency"]=="KWD" and ledger["cashBank"] and ledger["postable"]
+    assert call(coa+"?q=cash")==[ledger]
+    assert call(coa+"?q="+ "1110")==[ledger]
+    call(coa,account("1000"),status=409)
+    call(coa,account("x",parentId=ledger["id"]),status=400)
+    call(coa,account("x",parentId=group["id"],accountType="Expense"),status=400)
+    foreign=call("/"+other["id"]+"/accounts",account("1000"))
+    call(coa,account("x",parentId=foreign["id"]),status=400)
+    call(coa+"/"+root["id"],dict(root,parentId=group["id"]),method="PUT",status=409)
+    call(coa+"/"+group["id"],dict(group,postable=True),method="PUT",status=409)
+    call(coa+"/"+group["id"],dict(group,active=False),method="PUT",status=409)
+    call(coa+"/"+root["id"],dict(root,accountType="Expense"),method="PUT",status=409)
+    updated=call(coa+"/"+ledger["id"],dict(ledger,nameEn="Cash revised"),method="PUT")
+    call(coa+"/"+ledger["id"],ledger,method="PUT",status=409)
+    call(coa+"/"+ledger["id"],updated,method="PUT",tenant=2,status=404)
+    inactive=call(coa+"/"+ledger["id"],dict(updated,active=False),method="PUT")
+    assert not inactive["active"]
+    offgroup=call(coa+"/"+group["id"],dict(group,active=False),method="PUT")
+    call(coa,account("new",parentId=offgroup["id"],postable=True),status=400)
+    call(coa+"/"+ledger["id"],dict(inactive,active=True),method="PUT",status=400)
+    history=call(coa+"/"+ledger["id"]+"/audit")
+    assert len(history)==3 and history[0]["before"] is None and history[1]["before"]==ledger
+    assert history[-1]["after"]==inactive and all(h["actor"]=="qa-admin" for h in history)
+    call(coa+"/"+ledger["id"]+"/audit",tenant=2,status=404)
+    call(coa+"/"+ledger["id"],status=405,method="DELETE")
+    def duplicate_race(i):
+        return call(coa,account("Race" if i==1 else "race"),status=None)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(duplicate_race,[1,2]))==[200,409]
+    left=call(coa,account("Left"))
+    right=call(coa,account("Right"))
+    def move_race(pair):
+        x,y=pair
+        return call(coa+"/"+x["id"],dict(x,parentId=y["id"]),method="PUT",status=None)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(move_race,[(left,right),(right,left)]))==[200,409]
+    print("PASS account hierarchy, scope, concurrent duplicates and cycles, inactivation and audit")
     from playwright.sync_api import sync_playwright, expect
     web = subprocess.Popen(["node", "node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", "4179", "--strictPort"], cwd="src/Keifac.Web")
     try:
@@ -178,6 +229,38 @@ try:
             expect(page.locator("#period-code")).to_have_value("Jan revised")
             expect(page.locator(".fiscal-workspace [role=status]")).to_have_text("Saved on SQL Server.")
             print("PASS fiscal-year and period browser workflow")
+            page.goto("http://127.0.0.1:4179/accounts")
+            page.fill("#coa-token",call(method="TOKEN"))
+            page.get_by_role("button",name="Connect",exact=True).click()
+            page.select_option("#coa-company",cid)
+            expect(page.locator("#coa-code")).to_be_enabled()
+            page.fill("#coa-code","1000")
+            page.fill("#coa-en","Assets")
+            page.select_option("#coa-side","Debit")
+            page.get_by_role("button",name="Save account").click()
+            expect(page.locator(".coa-message")).to_have_text("Account saved on SQL Server.")
+            parent_id=page.input_value("#coa-id")
+            page.get_by_role("button",name="New account").click()
+            page.fill("#coa-code","1100")
+            page.fill("#coa-en","Cash")
+            page.fill("#coa-ar","النقد")
+            page.select_option("#coa-kind","ledger")
+            page.select_option("#coa-parent",parent_id)
+            page.select_option("#coa-side","Debit")
+            page.check("#coa-cash")
+            page.get_by_role("button",name="Save account").click()
+            expect(page.locator(".coa-message")).to_have_text("Account saved on SQL Server.")
+            page.get_by_role("button",name="Refresh",exact=True).click()
+            page.fill("#coa-search","النقد")
+            expect(page.locator(".coa-tree button")).to_have_count(2)
+            page.locator(".coa-tree button").filter(has_text="1100").click()
+            expect(page.locator("#coa-ar")).to_have_value("النقد")
+            expect(page.locator("#coa-parent")).to_have_value(parent_id)
+            expect(page.locator("#coa-cash")).to_be_checked()
+            page.uncheck("#coa-active")
+            page.get_by_role("button",name="Save account").click()
+            expect(page.locator(".coa-tree button").filter(has_text="1100")).to_contain_text("Inactive")
+            print("PASS account group and ledger browser workflow")
             browser.close()
     finally:
         web.terminate()

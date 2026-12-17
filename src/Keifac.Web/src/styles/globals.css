@@ -398,3 +398,16 @@ td { padding: 0; border-bottom: 1px solid #e9edf2; }
 .fiscal-workspace .form-footer { flex-wrap: wrap; gap: 8px; }
 .fiscal-workspace [role=status] { overflow-wrap: anywhere; }
 .fiscal-workspace [role=status]:not(:empty) { padding: 12px; background: var(--mint); color: #104c43; border-radius: 8px; margin-bottom: 12px; }
+
+.coa-workspace .surface { min-width:0; }
+.coa-workspace fieldset { min-inline-size:0; padding:0; border:0; margin:0; }
+.coa-workspace .form-field input,.coa-workspace .form-field select { width:100%; min-width:0; }
+.coa-workspace .form-footer { flex-wrap:wrap; gap:8px; }
+.coa-workspace .coa-message { background:var(--mint); color:#104c43; border-radius:8px; padding:12px; overflow-wrap:anywhere; }
+.coa-workspace .coa-tree { display:grid; gap:4px; max-height:520px; overflow:auto; }
+.coa-tree button { display:flex; align-items:flex-start; gap:8px; color:inherit; width:100%; text-align:start; border:1px solid #d8e4ea; padding:9px; border-radius:7px; background:#fff; cursor:pointer; overflow-wrap:anywhere; min-width:0; }
+.coa-tree button[aria-pressed=true] { background:var(--mint); color:var(--accent); border-color:#69aa9e; }
+.coa-tree button small { display:block; font-size:11px; color:#52697b; }
+.coa-kind { font-size:11px; min-width:42px; font-weight:650; color:var(--accent); }
+.coa-check { display:flex; align-items:center; gap:8px; min-width:0; font-size:13px; }
+.coa-check input { accent-color:var(--accent); }
