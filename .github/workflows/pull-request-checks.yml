@@ -91,3 +91,24 @@ jobs:
 
       - name: Verify design contract consistency (not business tests)
         run: python tests/contracts/verify_precode.py
+
+  directory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      sql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: "Qa!Only_${{ github.run_id }}aA"
+        ports:
+          - 1433/tcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build src/Keifac.Api -c Release
+      - run: python3 tests/api/directory_test.py
+        env:
+          ConnectionStrings__Keifac: "Server=127.0.0.1,${{ job.services.sql.ports[1433] }};Database=tempdb;User Id=sa;Password=Qa!Only_${{ github.run_id }}aA;TrustServerCertificate=True;Connect Timeout=4"
